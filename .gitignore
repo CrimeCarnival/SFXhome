@@ -11,3 +11,10 @@ obj/
 .tmp/
 data/
 /publish/
+
+# macOS builds and local caches
+/output/
+.DS_Store
+._*
+__pycache__/
+*.py[cod]

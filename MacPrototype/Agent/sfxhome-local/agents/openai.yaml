@@ -1,0 +1,4 @@
+interface:
+  display_name: "SFXhome 本地选材"
+  short_description: "为配乐和有声制作查找本机与 Eagle 音效，核对来源及可用副本"
+  default_prompt: "用 $sfxhome-local 在本地查找适合这段剧情的配乐和环境音，列出候选路径与选择依据。"

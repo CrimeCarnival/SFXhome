@@ -1,5 +1,7 @@
 # SFXhome C# 项目详细说明
 
+> [SFXhome for Mac 0.3.2](../MacPrototype/README.md) 使用独立的 Swift 工程。第 12 到 16 节介绍 Mac 版的试听、交付、格式、大型音效库、列表波形和[音乐与音效标签](../MacPrototype/音乐与音效标签.md)。
+
 ## 1. 项目定位
 
 SFXhome 是一款 Windows 本地音频管理软件，当前主项目使用 C#、WPF 和 .NET 8 实现。它的核心目标是帮助用户整理本机音效库、音乐素材和其他音频文件，让用户可以快速扫描、查看、试听、打标签、收藏和导出音频片段。
@@ -350,3 +352,47 @@ Git 的初始提交 `62bf9b2` 保存了 v1.2.0 源码、脚本、资源、文档
 | P1 | 短音效试听与片段选择 | 两种波形保留末尾声音。移出列表或筛选后仍选中同一条目时保留选区，换到其他音频时清空。 |
 
 本次本地试用版在 `publish/SFXhome-20261230-review/SFXhome.exe`，需要 Windows 和 .NET 8 桌面运行时。它沿用原版用户索引，版本号仍为 1.2.0。旧安装包和旧版归档保持原样。后续真机验收可重点检查声卡播放与暂停、跨剪辑软件拖拽、系统另存对话框和大规模网络音频库响应。
+
+## 12. Mac 版可运行原型 0.1.0
+
+本轮按 [Mac 产品计划](../SFXhome-Mac产品计划.md) 的第一阶段开发。入口为 `MacPrototype/Sources/SFXhome.swift`，用 SwiftUI、AppKit 和系统音频组件完成真实波形、选区播放、整条或片段保存和文件拖放。图标沿用 `CSharp-WPF/image/icon.ico`。WPF、Avalonia 和 Tauri 的现有程序及数据没有迁移，共享目录中的 C# 工程也不依赖 Swift。
+
+在 Mac 上从仓库根目录运行 `bash MacPrototype/build.sh` 生成通用应用，运行 `bash MacPrototype/Tests/check.sh` 检查音频处理。见 [使用和构建说明](../MacPrototype/README.md)。
+
+首次保存时选普通项目目录。只允许从已验证写完的 `SFXhome Audio/*.wav` 拖出，选段变化后重新保存。同名文件依次增加版本号，退出不移除项目文件。Final Cut Pro 选择保留原位时，项目 WAV 必须留在可访问的原路径。
+
+本机 Intel Mac 与 Final Cut Pro 11.0 已完成两种导入模式的整条与选段直拖、退出、断开测试原盘和重开回放。测试方法、时间线帧显示与兼容性范围见 [Mac 验证记录](../MacPrototype/验证记录.md)。当前原型不读写 Windows 索引、收藏或标签。
+
+## 13. Mac 0.2.2 音频和视频音轨
+
+本次只扩展 Mac 原型。Windows 和 Avalonia 的读取逻辑保持原样。Mac 支持 MP3、WAV、FLAC、AIFF、M4A、AAC、CAF，以及 MP4、M4V、MOV 的系统可解码音轨。文件选择、文件夹扫描和拖入使用相同格式清单。重复添加同一路径会合并。
+
+`MacPrototype/Sources/Media.swift` 用系统音频组件按需解码。多轨文件可切换音轨，切换时重置旧选区和已存入口。支持的多声道输入混为立体声。原有标准 PCM WAV、AIFF 的读取和精度保留。新增解码路径输出 24 位 WAV，多个音轨的文件名包含轨号。项目 WAV 与临时试听文件独立。
+
+[操作说明](../MacPrototype/README.md) 和 [格式验证记录](../MacPrototype/格式验证.md) 包含适用范围及检查步骤。用 `bash MacPrototype/Tests/check-media.sh --play` 可重做格式与播放检查。仅测试样例的制作需要 FFmpeg，Mac 程序运行不依赖它。
+
+## 14. Mac 0.3.0 大型音效库与本地选材
+
+普通音效库由 `MacPrototype/Sources/LibraryDatabase.swift` 和 `LibraryIndex.swift` 管理。本机 SQLite 文件位于 `~/Library/Application Support/SFXhome-Mac/Library-v1.sqlite3`。按路径去重，用文件名和路径稳定排序，按空格组合中英文搜索，分页返回 200 条。输入新词会取消旧查询。
+
+`LibraryScan.swift` 最多同时列出三个目录，按批提交已读文件，按目录保存进度。即使上层目录没变也会检查下级目录时间。完整核对绕过目录缓存。缺失项须经路径确认和成功扫描后才在本地隐藏，取消、无权访问、清单不完整及异常空库保留上次索引。扫描不修改原文件。`StudioLibrary.swift` 管理搜索、续扫、连接状态与磁盘通知，`BrowserBar.swift` 提供目录筛选、翻页、暂停和重连。
+
+普通扫描跳过软件包。单独的 `MacPrototype/Agent/` 工具为普通文件和两个 Eagle 库建立 `Catalog-v1.sqlite3` 风格快照。Mac 窗口用井号查询已支持格式，Agent 用只读 Python 接口获取更多格式、来源、分类依据及候选副本。自动标签和抽样相似性只供选材，需试听核对。标签不会写回 Eagle、音频或 Windows 数据，常规刷新不重做声音分析。
+
+从仓库根目录运行 `bash MacPrototype/Tests/check-library.sh` 检查索引和掉线保护。装好本机快照后可运行 `bash MacPrototype/Tests/check-catalog.sh` 验证 Swift 与 Agent 查询。[真实库验收记录](../MacPrototype/大型音效库验证.md)和[本地 Agent 使用方法](../MacPrototype/Agent/README.md)说明覆盖范围。WPF、Avalonia、Tauri 程序及各自索引未改变。
+
+## 15. Mac 0.3.1 列表波形和试听提速
+
+`MacPrototype/Sources/RowWave.swift` 在文件名和格式之间显示小波形、时长。普通列表和含 Eagle 的标签结果共用同一控件。`LibraryIndex.swift` 在分页时带回文件大小与修改时间，显示列表无需逐条询问 NAS 文件属性。`LibraryWaves.swift` 管理后台读取及单独的本机缓存，按路径、音轨、大小和修改时间匹配。超过 90 秒或 18 MiB 的文件先抽样显示，旁边有 ≈ 提示。切换到该文件后再计算完整波形。
+
+`Studio.swift` 将试听准备与详细波形分开调度。切换音效或音轨时取消旧任务，刷新波形保留选区。`Waveform.swift` 使用原生鼠标事件定位和拖选。`Media.swift` 和 `Audio.swift` 对系统可以直接读取的常规 PCM、MP3、FLAC、单轨 M4A 省去准备完整试听文件的步骤。多轨视频等保留按轨转换。压缩音频仍以独立的 24 位 WAV 交付到项目目录。
+
+使用 `bash MacPrototype/Tests/check-waves.sh` 验证读取、缓存及切换行为。参见 [波形与加载实测](../MacPrototype/波形与加载验证.md) 和 [使用说明](../MacPrototype/README.md)。本轮不修改 Windows 代码、音频文件、Eagle 原资料或风格快照。
+
+## 16. Mac 0.3.2 音乐和音效分开筛选
+
+`MacPrototype/Sources/SFXhome.swift` 的搜索栏提供「音乐」「音效」两个菜单。`LibraryIndex.swift` 从本机标签库读取分类、处理同义词并组合条件。切换类型时移除上一类的专用标签。支持叠加、取消和重置，保留原有按路径搜索、默认折叠疑似副本及离线查询。
+
+`MacPrototype/Agent/styles.py` 区分配乐与音效，`effect_tags.py` 细分声源、动作、环境、材质与采样，`taxonomy.py` 管理两套词表和别名。`catalog.py` 建立独立的 `Catalog-v2.sqlite3`，将声音抽测、Eagle 原标签与正式标签分开。本机应用和 `sfxhome.py` 使用同一份快照。Agent 可用 `--kind SFX --list-tags` 和 `--kind BGM --list-tags` 分别查看标签。
+
+对已有 144,063 条路径重新分类后，音乐 24,887 条，音效 119,176 条。重新分配了 1,044 条的类型。本轮保留普通索引、旧标签库和旧脚本备份，未改动音频、Eagle、Windows 或 Avalonia 工程代码。从仓库根目录执行 `bash MacPrototype/Tests/check-catalog.sh` 可检查两套词表、查询和分类案例。详见[完整标签表与复核范围](../MacPrototype/音乐与音效标签.md)和[本地 Agent 说明](../MacPrototype/Agent/README.md)。

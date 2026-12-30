@@ -1,5 +1,7 @@
 # SFXhome
 
+> [SFXhome for Mac 0.3.2](../MacPrototype/README.md) 分开筛选音乐和音效，[本地 Agent](../MacPrototype/Agent/README.md) 使用同一套[分类与复核规则](../MacPrototype/音乐与音效标签.md)。列表波形、快速试听、增量扫描和离线检索继续可用。可查阅[波形与加载实测](../MacPrototype/波形与加载验证.md)、[大库验证](../MacPrototype/大型音效库验证.md)、[格式验证](../MacPrototype/格式验证.md)和[首轮 FCP 实测](../MacPrototype/验证记录.md)。
+
 SFXhome 是一个 Windows 音频管理软件，现在项目主技术栈已改为 C# / WPF / .NET 8。
 
 当前封装版本：v1.2。

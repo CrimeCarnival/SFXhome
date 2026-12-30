@@ -1,5 +1,15 @@
 # SFXhome mac 复现方案
 
+> Mac 0.3.2 增加「音乐」和「音效」两个筛选菜单。两套标签已用于现有本地 Agent，普通目录和 Eagle 来源都保留。见[完整标签表与复核范围](MacPrototype/音乐与音效标签.md)及[查询示例](MacPrototype/Agent/README.md)。
+
+> Mac 0.3.1 在列表中显示小波形和时长。常用格式可以先试听，详细波形在后台读取。[波形与加载实测](MacPrototype/波形与加载验证.md)记录了真实共享盘文件的分段计时、缓存策略和适用范围。
+
+> Mac 0.3.0 延续现有 Swift 原型，加入本机 SQLite 索引、可暂停的分批扫描、分页检索和素材盘掉线保护。[大库验证](MacPrototype/大型音效库验证.md)记录了普通库与两个 Eagle 库的不同收录规则。[Agent 查询](MacPrototype/Agent/README.md)可按情绪、风格、动作、音色组合选材。
+
+> Mac 0.2.2 增加了 MP3、FLAC、M4A、AAC、CAF 和 MP4、M4V、MOV 的音轨读取及切换。参见[当前操作说明](MacPrototype/README.md)与[格式测试结果](MacPrototype/格式验证.md)。
+
+> 2026-12-30 进展。按 [Mac 产品计划](SFXhome-Mac产品计划.md) 开发的首轮原生音频原型位于 [MacPrototype](MacPrototype/README.md)。在本机 Final Cut Pro 11.0 测过两种导入方式，详见 [验证记录](MacPrototype/验证记录.md)。下文保留此前的迁移方案供参考。
+
 ## 1. 文档目标
 
 这份文档用于指导把当前 C# + WPF 版 SFXhome 在 macOS 上复现出来。这里的“复现”不是简单换一套界面，而是要尽量保留 Windows 版已有的功能、数据结构、操作习惯和使用逻辑。
