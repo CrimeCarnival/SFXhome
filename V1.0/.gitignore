@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+src-tauri/target/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.log
+bin/
+obj/
+.tmp/
+data/

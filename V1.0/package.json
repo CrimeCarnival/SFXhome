@@ -1,0 +1,14 @@
+{
+  "name": "sfxhome",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows desktop sound effect library manager",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "check:frontend": "node tests/frontend-smoke.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

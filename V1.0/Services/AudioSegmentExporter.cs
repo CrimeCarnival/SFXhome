@@ -1,0 +1,62 @@
+using System.IO;
+using NAudio.Wave;
+
+namespace SFXhome.Services;
+
+public sealed class AudioSegmentExporter
+{
+    private readonly string _segmentFolder;
+
+    public AudioSegmentExporter(string dataFolder)
+    {
+        _segmentFolder = Path.Combine(dataFolder, "segments");
+        Directory.CreateDirectory(_segmentFolder);
+    }
+
+    public string ExportSelection(string audioPath, double startSeconds, double endSeconds)
+    {
+        if (!File.Exists(audioPath)) throw new FileNotFoundException("找不到音频文件。", audioPath);
+        if (endSeconds <= startSeconds) throw new InvalidOperationException("请先设置有效的入点和出点。");
+
+        using var reader = new AudioFileReader(audioPath);
+        var start = TimeSpan.FromSeconds(Math.Max(0, startSeconds));
+        var end = TimeSpan.FromSeconds(Math.Min(endSeconds, reader.TotalTime.TotalSeconds));
+        if (end <= start) throw new InvalidOperationException("请先设置有效的入点和出点。");
+
+        var fileName = $"{Path.GetFileNameWithoutExtension(audioPath)}_{FormatSeconds(start.TotalSeconds)}-{FormatSeconds(end.TotalSeconds)}.wav";
+        var outputPath = Path.Combine(_segmentFolder, SanitizeFileName(fileName));
+        reader.CurrentTime = start;
+
+        using var writer = new WaveFileWriter(outputPath, reader.WaveFormat);
+        var buffer = new float[reader.WaveFormat.SampleRate * reader.WaveFormat.Channels / 5];
+        var remaining = end - start;
+        while (remaining > TimeSpan.Zero)
+        {
+            var maxSamples = (int)Math.Min(buffer.Length, remaining.TotalSeconds * reader.WaveFormat.SampleRate * reader.WaveFormat.Channels);
+            if (maxSamples <= 0) break;
+
+            var read = reader.Read(buffer, 0, maxSamples);
+            if (read == 0) break;
+
+            writer.WriteSamples(buffer, 0, read);
+            remaining -= TimeSpan.FromSeconds((double)read / reader.WaveFormat.SampleRate / reader.WaveFormat.Channels);
+        }
+
+        return outputPath;
+    }
+
+    private static string FormatSeconds(double seconds)
+    {
+        return TimeSpan.FromSeconds(seconds).ToString(@"mmss");
+    }
+
+    private static string SanitizeFileName(string fileName)
+    {
+        foreach (var character in Path.GetInvalidFileNameChars())
+        {
+            fileName = fileName.Replace(character, '_');
+        }
+
+        return fileName;
+    }
+}

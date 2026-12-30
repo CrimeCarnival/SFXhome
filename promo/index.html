@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SFXhome - 音频管理宣传页</title>
+  <meta name="description" content="SFXhome 是一款 Windows 本地音频管理软件，帮助你扫描、试听、整理、标记和导出音频素材。">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header" aria-label="页面导航">
+    <a class="brand" href="#top" aria-label="SFXhome 首页">
+      <img src="assets/sfxhome-symbol-transparent.png" alt="" width="28" height="28">
+      <span>SFXhome</span>
+    </a>
+    <nav class="nav-links" aria-label="主要内容">
+      <a href="#features">功能</a>
+      <a href="#preview">界面</a>
+      <a href="#workflow">流程</a>
+      <a href="#download">下载</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero" aria-labelledby="hero-title">
+      <p class="eyebrow">Windows 本地音频管理软件</p>
+      <h1 id="hero-title">把散落的音效库，整理成可搜索、可试听、可复用的工作台。</h1>
+      <p class="hero-copy">SFXhome 面向视频剪辑、游戏音效、配乐整理和个人素材库管理。添加文件夹后即可扫描音频，查看波形，打标签，收藏常用素材，并从波形中导出需要的片段。</p>
+      <div class="hero-actions" aria-label="快捷操作">
+        <a class="primary-link" href="#download">查看发布版本</a>
+        <a class="secondary-link" href="#preview">看真实界面</a>
+      </div>
+      <div class="hero-meta" aria-label="软件特点">
+        <span>本地保存</span>
+        <span>不改动原音频</span>
+        <span>支持 WAV / MP3 / FLAC / AIFF</span>
+      </div>
+    </section>
+
+    <section class="product-shot" id="preview" aria-labelledby="preview-title">
+      <div class="section-heading">
+        <p class="eyebrow">真实软件样图</p>
+        <h2 id="preview-title">目录、列表、波形、播放控制，都在一个清爽窗口里。</h2>
+      </div>
+      <figure class="device-frame">
+        <img src="assets/sfxhome-interface-annotated.png" alt="SFXhome 软件主界面真实样图，展示目录树、音频列表、波形和底部播放控制栏。">
+      </figure>
+    </section>
+
+    <section class="feature-band" id="features" aria-labelledby="features-title">
+      <div class="section-heading compact">
+        <p class="eyebrow">核心功能</p>
+        <h2 id="features-title">为素材管理里的高频动作而设计。</h2>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card large">
+          <span class="feature-number">01</span>
+          <h3>自动扫描音频库</h3>
+          <p>添加一个或多个本地文件夹后，软件会递归识别常见音频格式，并记录时长、格式、大小、采样率和可用状态。</p>
+        </article>
+        <article class="feature-card">
+          <span class="feature-number">02</span>
+          <h3>波形快速预览</h3>
+          <p>列表中显示小波形，播放器区域显示大波形，找鼓点、冲击声、环境声起伏更直观。</p>
+        </article>
+        <article class="feature-card">
+          <span class="feature-number">03</span>
+          <h3>搜索与标签筛选</h3>
+          <p>关键词搜索和标签筛选可以一起使用，大素材库里也能快速定位目标声音。</p>
+        </article>
+        <article class="feature-card">
+          <span class="feature-number">04</span>
+          <h3>收藏常用素材</h3>
+          <p>把高频使用的音效加入收藏，重新打开软件后状态仍然保留，减少重复查找。</p>
+        </article>
+        <article class="feature-card">
+          <span class="feature-number">05</span>
+          <h3>播放与片段导出</h3>
+          <p>支持播放、暂停、停止、音量、循环和进度定位，也可以设置入点出点导出 WAV 片段。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="privacy-section" aria-labelledby="privacy-title">
+      <div class="privacy-copy">
+        <p class="eyebrow">本地优先</p>
+        <h2 id="privacy-title">管理索引，不接管你的原始文件。</h2>
+        <p>SFXhome 的数据保存在本机用户目录。软件只记录索引、标签、收藏、设置和缓存，不会移动、重命名或修改你的原始音频文件。</p>
+      </div>
+      <div class="privacy-panel" aria-label="本地数据说明">
+        <div>
+          <strong>保存内容</strong>
+          <span>索引、标签、收藏、音频库列表、设置</span>
+        </div>
+        <div>
+          <strong>默认路径</strong>
+          <span>%LocalAppData%/SFXhome/sfxhome-data.json</span>
+        </div>
+        <div>
+          <strong>安全策略</strong>
+          <span>写入临时文件后再覆盖正式数据，降低保存损坏风险</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="workflow" id="workflow" aria-labelledby="workflow-title">
+      <div class="section-heading compact">
+        <p class="eyebrow">使用流程</p>
+        <h2 id="workflow-title">从添加素材库到找到可用声音，只需要几步。</h2>
+      </div>
+      <ol class="steps">
+        <li>
+          <span>1</span>
+          <h3>添加音频文件夹</h3>
+          <p>把音效库、配乐库或项目素材目录加入 SFXhome。</p>
+        </li>
+        <li>
+          <span>2</span>
+          <h3>扫描并生成索引</h3>
+          <p>软件读取音频信息和波形，形成可筛选的文件列表。</p>
+        </li>
+        <li>
+          <span>3</span>
+          <h3>搜索、试听、标记</h3>
+          <p>用关键词、标签和收藏把素材变成可重复使用的库。</p>
+        </li>
+        <li>
+          <span>4</span>
+          <h3>播放或导出片段</h3>
+          <p>在播放器里定位波形，需要时设置入点出点并导出片段。</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="download" id="download" aria-labelledby="download-title">
+      <div>
+        <p class="eyebrow">当前版本 v1.2</p>
+        <h2 id="download-title">已经准备好给 Windows 用户直接试用。</h2>
+        <p>发布文件位于项目根目录的 <code>publish\SFXhome-v1.2</code>，压缩包为 <code>publish\SFXhome-v1.2.zip</code>。</p>
+      </div>
+      <a class="primary-link dark" href="../publish/SFXhome-v1.2.zip">下载 v1.2 压缩包</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>SFXhome</span>
+    <span>Windows / WPF / .NET 8</span>
+  </footer>
+</body>
+</html>

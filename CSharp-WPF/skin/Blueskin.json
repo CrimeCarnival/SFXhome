@@ -1,0 +1,14 @@
+{
+  "Name": "深海蓝",
+  "IsDark": true,
+  "AppBackground": "#101820",
+  "PanelBackground": "#17212B",
+  "InputBackground": "#1F2A36",
+  "Border": "#2F3D4C",
+  "GridLine": "#2A3644",
+  "PrimaryText": "#F5F7FA",
+  "SecondaryText": "#AAB4C0",
+  "Accent": "#4DA3FF",
+  "SelectedBackground": "#1E4F7A",
+  "AlternateRowBackground": "#1B2632"
+}

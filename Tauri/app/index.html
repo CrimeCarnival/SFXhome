@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SFXhome</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-frame">
+      <div class="app-shell">
+        <aside class="sidebar">
+          <div class="brand">
+            <div class="brand-mark">S</div>
+            <div>
+              <h1>SFXhome</h1>
+              <p>音效素材库</p>
+            </div>
+          </div>
+
+          <section class="panel">
+            <h2>音效库</h2>
+            <div id="libraryList" class="library-list"></div>
+            <form id="libraryForm" class="stack">
+              <input id="libraryName" placeholder="库名称" autocomplete="off" />
+              <input id="libraryPath" placeholder="目录路径，例如 D:\SFX" autocomplete="off" />
+              <button type="submit">添加索引目录</button>
+            </form>
+            <button id="scanButton" class="secondary">手动重新扫描</button>
+            <button id="cancelScanButton" class="ghost">取消扫描</button>
+            <div id="scanStatus" class="status-line">等待扫描</div>
+          </section>
+
+          <section class="panel">
+            <h2>标签</h2>
+            <form id="tagForm" class="inline-form">
+              <input id="tagName" placeholder="新标签" autocomplete="off" />
+              <input id="tagColor" type="color" value="#3b82f6" title="标签颜色" />
+              <button type="submit">添加</button>
+            </form>
+            <div id="tagList" class="tag-list"></div>
+          </section>
+        </aside>
+
+        <main class="workspace">
+          <header class="toolbar">
+            <div class="search-wrap">
+              <input id="searchInput" placeholder="搜索文件名、路径或标签" autocomplete="off" />
+            </div>
+            <label class="check-option">
+              <input id="favoriteOnly" type="checkbox" />
+              只看收藏
+            </label>
+            <button id="exportButton" class="secondary">导出标签</button>
+          </header>
+
+          <section class="content-grid">
+            <div class="table-region">
+              <div class="table-head">
+                <span id="resultCount">0 个音频</span>
+                <div class="pager">
+                  <button id="prevPage" class="ghost">上一页</button>
+                  <span id="pageLabel">1</span>
+                  <button id="nextPage" class="ghost">下一页</button>
+                </div>
+              </div>
+              <div id="audioList" class="audio-list"></div>
+            </div>
+
+            <aside class="detail-region">
+              <div id="emptyDetail" class="empty-state">选择一个音频查看详情</div>
+              <div id="detailPanel" class="detail-panel hidden">
+                <div class="detail-title-row">
+                  <div>
+                    <h2 id="detailName"></h2>
+                    <p id="detailPath"></p>
+                  </div>
+                  <button id="favoriteButton" class="icon-button" title="收藏">☆</button>
+                </div>
+                <canvas id="waveform" width="720" height="180"></canvas>
+                <dl class="meta-grid">
+                  <div><dt>格式</dt><dd id="metaFormat">-</dd></div>
+                  <div><dt>时长</dt><dd id="metaDuration">-</dd></div>
+                  <div><dt>采样率</dt><dd id="metaSampleRate">-</dd></div>
+                  <div><dt>声道</dt><dd id="metaChannels">-</dd></div>
+                  <div><dt>大小</dt><dd id="metaSize">-</dd></div>
+                  <div><dt>状态</dt><dd id="metaStatus">-</dd></div>
+                </dl>
+                <div class="tag-actions">
+                  <select id="assignTagSelect"></select>
+                  <button id="assignTagButton">添加标签</button>
+                </div>
+                <div id="detailTags" class="tag-list"></div>
+              </div>
+            </aside>
+          </section>
+        </main>
+      </div>
+
+      <footer class="player-bar">
+        <div class="player-now">
+          <strong id="playerTitle">未选择音频</strong>
+          <span id="playerPath">请选择列表中的音频</span>
+        </div>
+        <div class="player-actions">
+          <button id="playButton">播放</button>
+          <button id="pauseButton" class="secondary">暂停</button>
+          <button id="stopButton" class="secondary">停止</button>
+        </div>
+        <div class="player-time" id="playerTime">00:00</div>
+      </footer>
+    </div>
+    <script src="./main.js"></script>
+  </body>
+</html>
