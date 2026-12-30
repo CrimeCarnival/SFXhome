@@ -48,7 +48,16 @@ public sealed class AudioItem : INotifyPropertyChanged
     public string FavoriteMark => IsFavorite ? "★" : "☆";
 
     [JsonIgnore]
-    public string DurationText => DurationSeconds is null ? "-" : TimeSpan.FromSeconds(DurationSeconds.Value).ToString(@"m\:ss");
+    public string DurationText => DurationSeconds is null ? "-" : FormatTime(DurationSeconds.Value);
+
+    internal static string FormatTime(double seconds, bool precise = false)
+    {
+        var duration = TimeSpan.FromSeconds(double.IsFinite(seconds) && seconds >= 0 ? seconds : 0);
+        var time = duration.TotalHours >= 1
+            ? $"{(int)duration.TotalHours}:{duration.Minutes:00}:{duration.Seconds:00}"
+            : $"{duration.Minutes}:{duration.Seconds:00}";
+        return precise || seconds is > 0 and < 1 ? $"{time}.{duration.Milliseconds:000}" : time;
+    }
 
     [JsonIgnore]
     public string SampleRateText => SampleRate is null ? "采样率：-" : $"采样率：{SampleRate} Hz";
@@ -60,7 +69,7 @@ public sealed class AudioItem : INotifyPropertyChanged
     public string SizeText => FormatBytes(SizeBytes);
 
     [JsonIgnore]
-    public string StatusText => Status == "missing" ? "状态：丢失" : "状态：可用";
+    public string StatusText => Status == "missing" ? "暂不可用" : "可用";
 
     public event PropertyChangedEventHandler? PropertyChanged;
 

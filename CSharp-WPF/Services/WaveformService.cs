@@ -39,6 +39,9 @@ public static class WaveformService
 
         using (var context = geometry.Open())
         {
+            // Keep the amplitude scale fixed when the Path stretches, even for silence.
+            context.BeginFigure(new System.Windows.Point(0, 0), false, false);
+            context.LineTo(new System.Windows.Point(targetPoints, height), false, false);
             if (peaks.Count == 0)
             {
                 context.BeginFigure(new System.Windows.Point(0, mid), false, false);
@@ -46,9 +49,10 @@ public static class WaveformService
             }
             else
             {
-                for (var x = 0; x < peaks.Count; x++)
+                for (var x = 0; x < targetPoints; x++)
                 {
-                    var amp = Math.Max(1, peaks[x] * (height / 2.0 - 3));
+                    var index = x * peaks.Count / targetPoints;
+                    var amp = Math.Max(1, peaks[index] * (height / 2.0 - 3));
                     context.BeginFigure(new System.Windows.Point(x, mid - amp), false, false);
                     context.LineTo(new System.Windows.Point(x, mid + amp), true, false);
                 }
@@ -61,22 +65,22 @@ public static class WaveformService
 
     public static List<float> ReadPeaks(string path, int targetPoints)
     {
-        if (!File.Exists(path)) return [];
+        if (targetPoints <= 0 || !File.Exists(path)) return [];
 
         try
         {
             using var reader = new AudioFileReader(path);
             var channels = Math.Max(1, reader.WaveFormat.Channels);
             var totalFrames = Math.Max(1, reader.Length / Math.Max(1, reader.WaveFormat.BlockAlign));
-            var framesPerPeak = Math.Max(1, totalFrames / targetPoints);
-            var bufferFrames = (int)Math.Min(framesPerPeak * channels, 8192);
-            var buffer = new float[Math.Max(channels, bufferFrames)];
+            targetPoints = (int)Math.Min(totalFrames, targetPoints);
+            var buffer = new float[channels * Math.Max(1, 8192 / channels)];
             var peaks = new List<float>(targetPoints);
-            long framesInBucket = 0;
+            long frame = 0;
+            long nextBoundary = totalFrames / targetPoints;
             float peak = 0;
 
             int read;
-            while ((read = reader.Read(buffer, 0, buffer.Length)) > 0 && peaks.Count < targetPoints)
+            while (peaks.Count < targetPoints && (read = reader.Read(buffer, 0, buffer.Length)) > 0)
             {
                 for (var i = 0; i < read; i += channels)
                 {
@@ -87,16 +91,16 @@ public static class WaveformService
                     }
 
                     peak = Math.Max(peak, mixed / channels);
-                    framesInBucket++;
-
-                    if (framesInBucket < framesPerPeak) continue;
+                    if (++frame < nextBoundary) continue;
                     peaks.Add(Math.Clamp(peak, 0, 1));
                     peak = 0;
-                    framesInBucket = 0;
+                    if (peaks.Count == targetPoints) break;
+                    // Use absolute frame boundaries so rounding never drops the tail.
+                    nextBoundary = totalFrames * (peaks.Count + 1) / targetPoints;
                 }
             }
 
-            if (framesInBucket > 0 && peaks.Count < targetPoints)
+            if (frame > totalFrames * peaks.Count / targetPoints && peaks.Count < targetPoints)
             {
                 peaks.Add(Math.Clamp(peak, 0, 1));
             }

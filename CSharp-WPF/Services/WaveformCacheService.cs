@@ -21,6 +21,7 @@ public sealed class WaveformCacheService
     public Geometry GetOrCreate(string audioPath, int pointCount, int height)
     {
         var cachePath = GetCachePath(audioPath, pointCount);
+        if (cachePath is null) return Geometry.Empty;
         var peaks = TryLoad(cachePath);
         if (peaks is null)
         {
@@ -51,10 +52,11 @@ public sealed class WaveformCacheService
         }
     }
 
-    private string GetCachePath(string audioPath, int pointCount)
+    private string? GetCachePath(string audioPath, int pointCount)
     {
         var info = new FileInfo(audioPath);
-        var key = $"{audioPath}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{pointCount}";
+        if (!info.Exists) return null;
+        var key = $"peaks-v2|{audioPath}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{pointCount}";
         var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(key)));
         return Path.Combine(_cacheFolder, $"{hash}.wave");
     }

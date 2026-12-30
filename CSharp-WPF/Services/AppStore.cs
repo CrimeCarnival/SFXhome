@@ -8,6 +8,7 @@ namespace SFXhome.Services;
 public sealed class AppStore
 {
     private readonly string _dataPath;
+    private bool _loadFailed;
     public string DataFolder { get; }
     private readonly JsonSerializerOptions _jsonOptions = new()
     {
@@ -15,9 +16,10 @@ public sealed class AppStore
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    public AppStore()
+    public AppStore() : this(ResolveDataFolder()) { }
+
+    internal AppStore(string folder)
     {
-        var folder = ResolveDataFolder();
         Directory.CreateDirectory(folder);
         DataFolder = folder;
         _dataPath = Path.Combine(folder, "sfxhome-data.json");
@@ -42,26 +44,31 @@ public sealed class AppStore
 
     public AppData Load()
     {
-        if (!File.Exists(_dataPath)) return new AppData();
+        _loadFailed = true;
         try
         {
             var json = File.ReadAllText(_dataPath);
-            return JsonSerializer.Deserialize<AppData>(json, _jsonOptions) ?? new AppData();
+            var data = JsonSerializer.Deserialize<AppData>(json, _jsonOptions);
+            if (data?.Libraries is null || data.AudioFiles is null || data.Tags is null)
+                throw new JsonException("索引缺少音频库、文件或标签数据。");
+            _loadFailed = false;
+            return data;
+        }
+        catch (FileNotFoundException)
+        {
+            _loadFailed = false;
+            return new AppData();
         }
         catch (JsonException exception)
         {
             BackupCorruptDataFile(exception);
-            return new AppData();
-        }
-        catch (IOException exception)
-        {
-            BackupCorruptDataFile(exception);
-            return new AppData();
+            throw new InvalidDataException("索引格式异常，已停止写入。请检查索引或从备份恢复。", exception);
         }
     }
 
     public void Save(AppData data)
     {
+        if (_loadFailed) throw new InvalidOperationException("索引尚未成功读取，无法保存。");
         var json = JsonSerializer.Serialize(data, _jsonOptions);
         var tempPath = Path.Combine(DataFolder, $"sfxhome-data-{Guid.NewGuid():N}.tmp");
         File.WriteAllText(tempPath, json);

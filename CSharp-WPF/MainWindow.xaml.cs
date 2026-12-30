@@ -19,17 +19,20 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 {
     private const string DefaultThemeName = "默认皮肤";
     private const string DarkThemeName = "黑夜模式";
-    private readonly AppStore _store = new();
+    private readonly AppStore _store;
     private readonly AudioScanner _scanner = new();
     private readonly PlaybackService _playback = new();
     private WaveformCacheService _waveformCache;
     private AudioSegmentExporter _segmentExporter;
     private readonly DispatcherTimer _playerTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Dictionary<string, SkinDefinition> _skinPlugins = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _skinPluginFiles = new(StringComparer.OrdinalIgnoreCase);
     private AppData _data = new();
     private AudioItem? _selectedAudio;
     private AudioItem? _playingAudio;
+    private AudioItem? _displayedAudio;
+    private bool _compactColumns;
     private AudioItem? _contextMenuAudio;
     private readonly List<AudioItem> _contextMenuAudioTargets = [];
     private TagItem? _selectedTag;
@@ -38,6 +41,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private readonly Dictionary<string, int> _directoryAudioCounts = new(StringComparer.OrdinalIgnoreCase);
     private string _searchInputText = "";
     private string _searchText = "";
+    private bool _favoritesOnly;
+    private bool _isLoading = true;
+    private bool _loadFailed;
+    private bool _refreshingPage;
+    private bool _isScanning;
     private string _scanStatus = "等待扫描";
     private string _newTagName = "";
     private int _filteredAudioTotalCount;
@@ -64,7 +72,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private bool _isDraggingProgress;
     private bool _isDraggingWaveformSelection;
     private bool _isWaveformHoverVisible;
-    private bool _previewSelectionEnabled = true;
+    private bool _previewSelectionEnabled;
     private bool _isLoopEnabled;
     private bool _settingsLoopEnabled;
     private string _selectedLoopMode = "列表循环";
@@ -117,8 +125,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public ObservableCollection<string> Themes { get; } = [];
     public ObservableCollection<string> ListDisplayStyles { get; } = ["紧凑列表", "标准列表", "大波形列表"];
     public ObservableCollection<string> SettingsSupportedFormats { get; } = [];
-    public MainWindow()
+    public MainWindow() : this(new AppStore()) { }
+
+    internal MainWindow(AppStore store)
     {
+        _store = store;
         InitializeComponent();
         SetWindowIcon();
         _waveformCache = new WaveformCacheService(null);
@@ -135,6 +146,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         _playback.PlaybackFailed += (_, error) =>
             System.Windows.MessageBox.Show($"无法播放这个音频：{error.Message}", "SFXhome");
         _playerTimer.Tick += (_, _) => RefreshPlaybackPosition();
+        _searchTimer.Tick += (_, _) => CommitSearch();
     }
 
     private void SetWindowIcon()
@@ -158,20 +170,51 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public string ScanStatus
     {
         get => _scanStatus;
-        set => SetField(ref _scanStatus, value);
+        set
+        {
+            if (SetField(ref _scanStatus, value) && !CanEditLibrary) OnPropertyChanged(nameof(EmptyHint));
+        }
     }
 
     public string SearchInputText
     {
         get => _searchInputText;
-        set => SetField(ref _searchInputText, value);
+        set
+        {
+            if (!SetField(ref _searchInputText, value)) return;
+            _searchTimer.Stop();
+            if (value.Length == 0) CommitSearch();
+            else _searchTimer.Start();
+        }
     }
 
-    public string SearchText
+    public bool FavoritesOnly
     {
-        get => _searchText;
-        set => SetField(ref _searchText, value);
+        get => _favoritesOnly;
+        set
+        {
+            if (SetField(ref _favoritesOnly, value)) ApplyFilter();
+        }
     }
+
+    public bool CanEditLibrary => !_isLoading && !_loadFailed && !_isScanning;
+    public bool CanUseEmptyAction => _loadFailed || CanEditLibrary;
+    public bool CanScan => CanEditLibrary && Libraries.Count > 0;
+    public bool HasFilters => _selectedDirectoryPath is not null || SelectedTag is not null || FavoritesOnly || _searchText.Length > 0;
+    public bool HasMultiplePages => TotalAudioPages > 1;
+    public bool IsListEmpty => FilteredAudioTotalCount == 0;
+    public string EmptyTitle => _loadFailed ? "无法读取音频库" :
+        _isLoading ? "正在读取音频库" : _isScanning ? "正在扫描音频" :
+        Libraries.Count == 0 ? "添加第一个音频库" : HasFilters ? "没有符合条件的音频" :
+        AudioFiles.Count > 0 ? "音频暂不可用" : "音频库中没有音频";
+    public string EmptyHint => !CanEditLibrary ? ScanStatus :
+        Libraries.Count == 0 ? "选择存放音效的文件夹，即可查看波形和试听。" :
+        FavoritesOnly && !AudioFiles.Any(a => a.IsFavorite) ? "点击文件旁的星标，就能在这里找到它。" :
+        HasFilters ? "试试其他关键词，或清除筛选查看全部音频。" :
+        AudioFiles.Count > 0 ? "已保留标注。请检查磁盘连接和识别格式，然后重新扫描。" :
+        "请检查文件夹和设置中的识别格式，然后重新扫描。";
+    public string EmptyAction => _loadFailed ? "重试读取" :
+        Libraries.Count == 0 ? "添加音频库" : HasFilters ? "清除筛选" : "重新扫描";
 
     public TagItem? SelectedTag
     {
@@ -194,8 +237,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         get => _selectedAudio;
         set
         {
-            if (!SetField(ref _selectedAudio, value)) return;
-            ClearSelectionPoints();
+            if (!SetField(ref _selectedAudio, value) || _refreshingPage) return;
             RefreshPlayerDisplay();
         }
     }
@@ -226,20 +268,30 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             RefreshAudioPageDisplay();
         }
     }
-    public string SelectedDirectoryTitle => string.IsNullOrWhiteSpace(_selectedDirectoryPath) ? "全部目录" : _selectedDirectoryPath;
+    public string SelectedDirectoryTitle => string.Join("  /  ", new[]
+    {
+        _selectedDirectoryPath is null ? "全部目录" : new DirectoryInfo(_selectedDirectoryPath).Name,
+        SelectedTag?.Name,
+        FavoritesOnly ? "收藏" : null
+    }.Where(part => part is not null));
+    public string DirectoryHint => (_selectedDirectoryPath ?? "全部目录") +
+        (SelectedTag is null ? "" : $"\n标签：{SelectedTag.Name}") + (FavoritesOnly ? "\n只看收藏" : "");
+    public double DirectoryLabelWidth => Math.Max(40, DirectoryTreeView.ActualWidth - 86);
     public AudioItem? PlayerDisplayAudio => _playingAudio ?? SelectedAudio;
     public string PlayerTitle => PlayerDisplayAudio?.Name ?? "未选择音频";
     public string PlayerPath => PlayerDisplayAudio?.Path ?? "请选择列表中的音频";
-    public string PlayerTime => $"{FormatTime(PlayerPositionSeconds)} / {FormatTime(PlayerDurationSeconds)}";
-    public string WaveformHoverTimeText => FormatTime(_waveformHoverSeconds ?? PlayerPositionSeconds);
+    public bool HasPlayerAudio => PlayerDisplayAudio is not null;
+    public string PlayerTime => !HasPlayerAudio ? "0:00 / 0:00" :
+        $"{AudioItem.FormatTime(PlayerPositionSeconds, PlayerDurationSeconds < 1)} / {AudioItem.FormatTime(PlayerDurationSeconds)}";
+    public string WaveformHoverTimeText => !HasPlayerAudio ? "" : AudioItem.FormatTime(_waveformHoverSeconds ?? PlayerPositionSeconds, true);
     public string SelectionTimeText
     {
         get
         {
-            if (_inPointSeconds is null && _outPointSeconds is null) return "入点 I / 出点 O";
-            var start = _inPointSeconds is null ? "--" : FormatTime(_inPointSeconds.Value);
-            var end = _outPointSeconds is null ? "--" : FormatTime(_outPointSeconds.Value);
-            return $"入点 {start}  出点 {end}";
+            if (_inPointSeconds is null && _outPointSeconds is null) return "I 入点  ·  O 出点";
+            var start = _inPointSeconds is null ? "--" : AudioItem.FormatTime(_inPointSeconds.Value, true);
+            var end = _outPointSeconds is null ? "--" : AudioItem.FormatTime(_outPointSeconds.Value, true);
+            return $"{start} – {end}";
         }
     }
 
@@ -461,7 +513,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         get => _playerDurationSeconds;
         set
         {
-            if (!SetField(ref _playerDurationSeconds, Math.Max(1, value))) return;
+            if (!SetField(ref _playerDurationSeconds, value > 0 ? value : 1)) return;
             OnPropertyChanged(nameof(PlayerTime));
             UpdatePlayerProgressVisual();
             UpdatePointVisuals();
@@ -473,21 +525,34 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         Loaded -= MainWindow_Loaded;
-        UpdateResponsiveLayout(ActualWidth);
+        UpdateResponsiveLayout(ActualWidth > 0 ? ActualWidth : Width);
+        // Let the grid measure its viewport before applying column visibility and star widths.
+        await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Loaded);
+        await LoadIndexAsync();
+    }
+
+    private async Task LoadIndexAsync()
+    {
+        _isLoading = true;
+        _loadFailed = false;
         ScanStatus = "正在加载索引缓存...";
+        RefreshLibraryState();
 
         try
         {
             var loadedData = await Task.Run(_store.Load);
             LoadData(loadedData);
-            ScanStatus = loadedData.AudioFiles.Count == 0
-                ? "未找到索引缓存，请添加音频库文件夹扫描。"
-                : $"已加载索引缓存：{loadedData.AudioFiles.Count:N0} 个音频";
+            ScanStatus = Libraries.Count == 0 ? "添加文件夹后自动扫描" : $"已加载 {AudioFiles.Count:N0} 条索引";
         }
         catch (Exception exception)
         {
-            ScanStatus = "索引加载失败";
-            System.Windows.MessageBox.Show($"索引加载失败：{exception.Message}", "SFXhome");
+            _loadFailed = true;
+            ScanStatus = $"已暂停写入。{exception.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+            RefreshLibraryState();
         }
     }
 
@@ -518,10 +583,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void UpdateResponsiveLayout(double width)
     {
-        if (SidebarColumn.ActualWidth < 180)
-        {
-            SidebarColumn.Width = new GridLength(180);
-        }
+        SidebarColumn.MaxWidth = Math.Max(192, width - 520);
 
         MainContentGrid.ColumnDefinitions[2].Width = new GridLength(1, GridUnitType.Star);
         SidebarRow.Height = new GridLength(1, GridUnitType.Star);
@@ -530,7 +592,23 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Grid.SetRow(SidebarPanel, 0);
         Grid.SetColumn(FileListPanel, 2);
         Grid.SetRow(FileListPanel, 0);
-        SidebarPanel.Margin = new Thickness(0, 0, 12, 0);
+    }
+
+    private void DirectoryTree_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        OnPropertyChanged(nameof(DirectoryLabelWidth));
+
+    private void AudioGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 700;
+        if (_compactColumns == compact) return;
+        _compactColumns = compact;
+        FavoriteColumn.Width = new DataGridLength(compact ? 44 : 56);
+        IndexColumn.Width = new DataGridLength(compact ? 44 : 60);
+        FileNameColumn.MinWidth = compact ? 108 : 160;
+        WaveformColumn.MinWidth = compact ? 76 : 140;
+        FormatColumn.Width = new DataGridLength(compact ? 48 : 80);
+        DurationColumn.Width = new DataGridLength(compact ? 76 : 90);
+        StatusColumn.Width = new DataGridLength(compact ? 52 : 90);
     }
 
     private void SaveData()
@@ -582,25 +660,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         foreach (var audio in AudioFiles.Where(item => item.Status == "available"))
         {
-            var folder = Path.GetDirectoryName(audio.Path);
-            if (string.IsNullOrWhiteSpace(folder)) continue;
-
-            foreach (var library in Libraries)
+            // Each ancestor counts the file once, independent of parent/child library order.
+            var current = Path.GetDirectoryName(audio.Path);
+            while (!string.IsNullOrWhiteSpace(current))
             {
-                if (!IsUnderDirectory(audio.Path, library.Path)) continue;
-
-                var current = folder;
-                var steps = 0;
-                while (!string.IsNullOrWhiteSpace(current) && steps < 4)
-                {
-                    _directoryAudioCounts.TryGetValue(current, out var count);
-                    _directoryAudioCounts[current] = count + 1;
-                    if (current.Equals(library.Path, StringComparison.OrdinalIgnoreCase)) break;
-                    current = Path.GetDirectoryName(current);
-                    steps++;
-                }
-
-                break;
+                _directoryAudioCounts.TryGetValue(current, out var count);
+                _directoryAudioCounts[current] = count + 1;
+                current = Path.GetDirectoryName(current);
             }
         }
     }
@@ -643,11 +709,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private void ApplyFilter(bool resetPage = true)
     {
         _waveformRequestVersion++;
-        var query = SearchText.Trim();
+        var query = _searchText;
         var filtered = AudioFiles.Where(item =>
         {
-            if (SelectedTag is null
-                && !string.IsNullOrWhiteSpace(_selectedDirectoryPath)
+            if (item.Status == "missing" || (FavoritesOnly && !item.IsFavorite)) return false;
+            if (!string.IsNullOrWhiteSpace(_selectedDirectoryPath)
                 && !IsUnderDirectory(item.Path, _selectedDirectoryPath))
             {
                 return false;
@@ -672,20 +738,46 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var startIndex = (CurrentAudioPage - 1) * MaxVisibleRows;
         var visibleItems = filtered.Skip(startIndex).Take(MaxVisibleRows).ToList();
 
-        FilteredAudio.Clear();
-        for (var index = 0; index < visibleItems.Count; index++)
+        var selection = SelectedAudio;
+        _refreshingPage = true;
+        try
         {
-            var item = visibleItems[index];
-            item.DisplayIndex = startIndex + index + 1;
-            item.NotifyChanged();
-            FilteredAudio.Add(item);
+            FilteredAudio.Clear();
+            for (var index = 0; index < visibleItems.Count; index++)
+            {
+                var item = visibleItems[index];
+                item.DisplayIndex = startIndex + index + 1;
+                item.NotifyChanged();
+                FilteredAudio.Add(item);
+            }
+            SelectedAudio = selection is not null && visibleItems.Contains(selection) ? selection : null;
         }
+        finally
+        {
+            _refreshingPage = false;
+        }
+        RefreshPlayerDisplay();
         RefreshAudioPageDisplay();
+        RefreshLibraryState();
+    }
+
+    private void RefreshLibraryState()
+    {
+        OnPropertyChanged(nameof(CanEditLibrary));
+        OnPropertyChanged(nameof(CanUseEmptyAction));
+        OnPropertyChanged(nameof(CanScan));
+        OnPropertyChanged(nameof(HasFilters));
+        OnPropertyChanged(nameof(IsListEmpty));
+        OnPropertyChanged(nameof(EmptyTitle));
+        OnPropertyChanged(nameof(EmptyHint));
+        OnPropertyChanged(nameof(EmptyAction));
         OnPropertyChanged(nameof(SelectedDirectoryTitle));
+        OnPropertyChanged(nameof(DirectoryHint));
     }
 
     private void RefreshAudioPageDisplay()
     {
+        OnPropertyChanged(nameof(HasMultiplePages));
         OnPropertyChanged(nameof(TotalAudioPages));
         OnPropertyChanged(nameof(AudioPageSummary));
         OnPropertyChanged(nameof(CanGoPreviousAudioPage));
@@ -744,6 +836,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void RefreshPlayerDisplay()
     {
+        if (!ReferenceEquals(_displayedAudio, PlayerDisplayAudio))
+        {
+            _displayedAudio = PlayerDisplayAudio;
+            _waveformHoverSeconds = null;
+            IsWaveformHoverVisible = false;
+            PlayerPositionSeconds = 0;
+            ClearSelectionPoints();
+        }
         if (PlayerDisplayAudio is { } audio)
         {
             PlayerDurationSeconds = audio.DurationSeconds ?? _playback.Duration?.TotalSeconds ?? 1;
@@ -758,6 +858,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         }
 
         UpdatePointVisuals();
+        OnPropertyChanged(nameof(HasPlayerAudio));
+        OnPropertyChanged(nameof(WaveformHoverTimeText));
         OnPropertyChanged(nameof(PlayerTitle));
         OnPropertyChanged(nameof(PlayerPath));
         OnPropertyChanged(nameof(PlayerTime));
@@ -847,6 +949,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async Task AddLibraryAndScanAsync(string path)
     {
+        if (!CanEditLibrary) return;
         if (path.Length == 0 || !Directory.Exists(path))
         {
             System.Windows.MessageBox.Show("请选择一个存在的目录。", "SFXhome");
@@ -855,17 +958,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         var name = new DirectoryInfo(path).Name;
         _data.ExcludedDirectoryPaths.RemoveAll(excluded => IsSameOrUnderDirectory(excluded, path));
+        ResetFilters(path);
 
         if (Libraries.Any(item => item.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
         {
-            _selectedDirectoryPath = path;
             await ScanLibrariesAsync([Libraries.First(item => item.Path.Equals(path, StringComparison.OrdinalIgnoreCase))]);
             return;
         }
 
         Libraries.Add(new LibraryFolder { Name = name, Path = path });
         RebuildDirectoryTree();
-        _selectedDirectoryPath = path;
         SaveData();
         await ScanLibrariesAsync([Libraries.Last()]);
     }
@@ -893,28 +995,41 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private async Task ScanLibrariesAsync(IEnumerable<LibraryFolder> librariesToScan)
     {
+        if (!CanEditLibrary) return;
+        _isScanning = true;
+        RefreshLibraryState();
         ScanStatus = "扫描中...";
         var libraries = librariesToScan.ToList();
         var files = AudioFiles.ToList();
-        var progress = new Progress<string>(path =>
+        try
         {
-            var name = Path.GetFileName(path);
-            ScanStatus = $"正在扫描：{name}";
-        });
-        var result = await Task.Run(() => _scanner.Scan(
-            libraries,
-            files,
-            progress,
-            _data.ExcludedDirectoryPaths,
-            _data.Settings.SupportedFormats));
+            var progress = new Progress<string>(path =>
+            {
+                if (_isScanning) ScanStatus = $"正在扫描：{Path.GetFileName(path)}";
+            });
+            var result = await Task.Run(() => _scanner.Scan(
+                libraries, files, progress, _data.ExcludedDirectoryPaths, _data.Settings.SupportedFormats));
 
-        AudioFiles.Clear();
-        foreach (var item in files) AudioFiles.Add(item);
+            AudioFiles.Clear();
+            foreach (var item in files) AudioFiles.Add(item);
 
-        ScanStatus = $"完成：新增 {result.Added}，更新 {result.Updated}，删除 {result.Removed}，错误 {result.Errors}";
-        RebuildDirectoryTree();
-        SaveData();
-        ApplyFilter();
+            RebuildDirectoryTree();
+            ApplyFilter();
+            SaveData();
+            ScanStatus = $"新增 {result.Added} · 更新 {result.Updated} · 移出索引 {result.Removed}" +
+                (result.Missing > 0 ? $" · 暂不可用 {result.Missing}（已保留）" : "") +
+                (result.Errors > 0 ? $" · 读取失败 {result.Errors}" : "");
+        }
+        catch (Exception exception)
+        {
+            ScanStatus = "扫描或保存失败，请重试";
+            System.Windows.MessageBox.Show($"{ScanStatus}\n{exception.Message}", "SFXhome");
+        }
+        finally
+        {
+            _isScanning = false;
+            RefreshLibraryState();
+        }
     }
 
     private void DeleteDirectoryFromIndex(string directoryPath)
@@ -1047,8 +1162,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (e.NewValue is not DirectoryNode node) return;
         _selectedDirectoryNode = node;
+        if (_selectedDirectoryPath == node.Path) return;
         _selectedDirectoryPath = node.Path;
-        SelectedTag = null;
         ApplyFilter();
     }
 
@@ -1134,6 +1249,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void SearchBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (e.Key == Key.Escape)
+        {
+            ClearSearch_Click(sender, e);
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Enter) return;
         CommitSearch();
         e.Handled = true;
@@ -1141,8 +1262,58 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void CommitSearch()
     {
-        SearchText = SearchInputText.Trim();
+        _searchTimer.Stop();
+        var query = SearchInputText.Trim();
+        if (_searchText == query) return;
+        _searchText = query;
         ApplyFilter();
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        SearchInputText = "";
+        SearchBox.Focus();
+    }
+
+    private void ClearFilters_Click(object sender, RoutedEventArgs e) => ResetFilters();
+
+    private void ResetFilters(string? folder = null)
+    {
+        _searchTimer.Stop();
+        _searchText = "";
+        SearchInputText = "";
+        SetField(ref _favoritesOnly, false, nameof(FavoritesOnly));
+        SetField(ref _selectedTag, null, nameof(SelectedTag));
+        _selectedDirectoryPath = folder;
+        _selectedDirectoryNode = null;
+        foreach (var item in FindVisualChildren<TreeViewItem>(DirectoryTreeView).Where(item => item.IsSelected))
+            item.IsSelected = false;
+        ApplyFilter();
+    }
+
+    private async void EmptyAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loadFailed) await LoadIndexAsync();
+        else if (Libraries.Count == 0) ChooseFolder_Click(sender, e);
+        else if (HasFilters) ResetFilters();
+        else Scan_Click(sender, e);
+    }
+
+    private void Favorite_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditLibrary || sender is not FrameworkElement { DataContext: AudioItem audio }) return;
+        audio.IsFavorite = !audio.IsFavorite;
+        try
+        {
+            SaveData();
+        }
+        catch (Exception exception)
+        {
+            audio.IsFavorite = !audio.IsFavorite;
+            System.Windows.MessageBox.Show($"无法保存收藏：{exception.Message}", "SFXhome");
+            return;
+        }
+        if (FavoritesOnly) ApplyFilter(resetPage: false);
     }
 
     private void PreviousAudioPage_Click(object sender, RoutedEventArgs e)
@@ -1394,9 +1565,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             "大波形列表" => 48,
             _ => 34
         };
-        WaveformColumn.Width = _data.Settings.ListDisplayStyle == "大波形列表"
-            ? new DataGridLength(520)
-            : new DataGridLength(420);
+        WaveformColumn.Width = new DataGridLength(
+            _data.Settings.ListDisplayStyle == "大波形列表" ? 4 : 3, DataGridLengthUnitType.Star);
         AudioGrid.GridLinesVisibility = _data.Settings.ShowListSeparators
             ? DataGridGridLinesVisibility.Horizontal
             : DataGridGridLinesVisibility.None;
@@ -1417,6 +1587,13 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var selectedBackground = BrushFrom(palette.SelectedBackground);
         var alternateRowBackground = BrushFrom(palette.AlternateRowBackground);
 
+        Resources["PanelBrush"] = panelBackground;
+        Resources["SoftBrush"] = inputBackground;
+        Resources["LineBrush"] = borderBrush;
+        Resources["TextBrush"] = primaryText;
+        Resources["MutedBrush"] = secondaryText;
+        Resources["AccentBrush"] = accentText;
+        Resources["TintBrush"] = selectedBackground;
         Background = appBackground;
         RootGrid.Background = appBackground;
         TopBar.Background = appBackground;
@@ -1433,8 +1610,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         PlayerPanel.BorderBrush = borderBrush;
         SettingsPanel.Background = panelBackground;
         SettingsPanel.BorderBrush = borderBrush;
-        SearchPanel.Background = panelBackground;
-        SearchPanel.BorderBrush = borderBrush;
         DirectoryTreeView.Background = inputBackground;
         TagList.Background = inputBackground;
 
@@ -1492,16 +1667,16 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
         return new ThemePalette(
             IsCustomTextTheme: false,
-            AppBackground: "#F5F5F7",
+            AppBackground: "#F3F5F9",
             PanelBackground: "#FFFFFF",
-            InputBackground: "#F5F5F7",
-            Border: "#E5E5EA",
-            GridLine: "#DADAE0",
-            PrimaryText: "#1D1D1F",
-            SecondaryText: "#86868B",
-            Accent: "#007AFF",
-            SelectedBackground: "#E8F1FF",
-            AlternateRowBackground: "#FAFAFC");
+            InputBackground: "#F2F5FA",
+            Border: "#DFE4EA",
+            GridLine: "#E6EBF0",
+            PrimaryText: "#182333",
+            SecondaryText: "#56667B",
+            Accent: "#0969D8",
+            SelectedBackground: "#E7F1FF",
+            AlternateRowBackground: "#FAFBFD");
     }
 
     private void RefreshSkinPlugins()
@@ -1608,6 +1783,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         foreach (var textBlock in FindVisualChildren<TextBlock>(root))
         {
+            if (textBlock.ReadLocalValue(TextBlock.ForegroundProperty) == DependencyProperty.UnsetValue ||
+                DependencyPropertyHelper.GetValueSource(textBlock, TextBlock.ForegroundProperty).IsExpression) continue;
             _defaultTextForegrounds.TryAdd(textBlock, textBlock.Foreground);
             textBlock.Foreground = IsAccentBrush(textBlock.Foreground)
                 ? accentText
@@ -1682,14 +1859,14 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         headerStyle.Setters.Add(new Setter(System.Windows.Controls.Control.BorderBrushProperty, gridLineBrush));
         headerStyle.Setters.Add(new Setter(System.Windows.Controls.Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1)));
         headerStyle.Setters.Add(new Setter(System.Windows.Controls.Control.FontWeightProperty, FontWeights.SemiBold));
-        headerStyle.Setters.Add(new Setter(System.Windows.Controls.Control.PaddingProperty, new Thickness(12, 7, 12, 7)));
+        headerStyle.Setters.Add(new Setter(System.Windows.Controls.Control.PaddingProperty, new Thickness(8, 7, 6, 7)));
         AudioGrid.ColumnHeaderStyle = headerStyle;
 
         var rowStyle = new Style(typeof(DataGridRow));
         rowStyle.Setters.Add(new Setter(System.Windows.Controls.Control.BackgroundProperty, rowBackground));
         rowStyle.Setters.Add(new Setter(System.Windows.Controls.Control.ForegroundProperty, primaryText));
         rowStyle.Setters.Add(new Setter(System.Windows.Controls.Control.BorderBrushProperty, gridLineBrush));
-        rowStyle.Setters.Add(new Setter(System.Windows.Controls.Control.BorderThicknessProperty, new Thickness(0, 0, 0, 1)));
+        rowStyle.Setters.Add(new Setter(System.Windows.Controls.Control.BorderThicknessProperty, new Thickness(0)));
         rowStyle.Setters.Add(new Setter(System.Windows.Controls.Control.FontSizeProperty, 13.5));
         var alternateTrigger = new Trigger { Property = ItemsControl.AlternationIndexProperty, Value = 1 };
         alternateTrigger.Setters.Add(new Setter(System.Windows.Controls.Control.BackgroundProperty, alternateRowBackground));
@@ -1706,6 +1883,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         cellStyle.Setters.Add(new Setter(System.Windows.Controls.Control.BorderBrushProperty, borderBrush));
         cellStyle.Setters.Add(new Setter(System.Windows.Controls.Control.BorderThicknessProperty, new Thickness(0)));
         AudioGrid.CellStyle = cellStyle;
+        var textStyle = new Style(typeof(TextBlock));
+        textStyle.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
+        textStyle.Setters.Add(new Setter(MarginProperty, new Thickness(8, 0, 4, 0)));
+        textStyle.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        foreach (var column in AudioGrid.Columns.OfType<DataGridTextColumn>()) column.ElementStyle = textStyle;
     }
 
     private void EnsureSupportedFormats()
@@ -1820,6 +2002,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void ClearSegmentCache_Click(object sender, RoutedEventArgs e)
     {
+        if (System.Windows.MessageBox.Show(
+                $"将清理 SFXhome 生成的拖拽片段。\n{_segmentExporter.SegmentFolder}\n\n仍引用这些临时文件的剪辑工程可能丢失素材。确定继续吗？",
+                "清理片段缓存", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
         var count = _segmentExporter.ClearCache();
         System.Windows.MessageBox.Show($"已清理 {count:N0} 个片段缓存文件。", "SFXhome");
     }
@@ -2039,6 +2225,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void AudioGrid_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        if (!CanEditLibrary)
+        {
+            e.Handled = true;
+            return;
+        }
         if (ShowMetadataHeaderMenu(e.OriginalSource as DependencyObject, e))
         {
             return;
@@ -2374,6 +2565,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void AudioGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (FindParent<DataGridRow>(e.OriginalSource as DependencyObject) is null ||
+            FindParent<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject) is not null) return;
         PlaySelectedAudio();
     }
 
@@ -2406,6 +2599,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void AudioGrid_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (Keyboard.Modifiers != ModifierKeys.None ||
+            FindParent<System.Windows.Controls.Primitives.ButtonBase>(e.OriginalSource as DependencyObject) is not null) return;
         if (FindParent<DataGridRow>(e.OriginalSource as DependencyObject) is { Item: AudioItem audio })
         {
             _dragStartPoint = e.GetPosition(null);
@@ -2415,6 +2610,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void AudioGrid_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
+        if (Mouse.Captured is System.Windows.Controls.Primitives.ButtonBase) return;
         if (FindParent<DataGridRow>(e.OriginalSource as DependencyObject) is not { })
         {
             return;
@@ -2574,6 +2770,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void StopPlayback()
     {
+        _playerTimer.Stop();
         _playback.Stop();
         _playingAudio = null;
         PlayerPositionSeconds = 0;
@@ -2712,16 +2909,66 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         ClearSelectionPoints();
     }
 
+    private async void SaveSegment_Click(object sender, RoutedEventArgs e)
+    {
+        if (PlayerDisplayAudio is not { } audio || !HasSelection) return;
+        var start = _inPointSeconds!.Value;
+        var end = _outPointSeconds!.Value;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "另存音频片段",
+            FileName = $"{audio.DisplayName}_{start:0.000}-{end:0.000}.wav",
+            DefaultExt = ".wav",
+            Filter = "WAV 音频 (*.wav)|*.wav",
+            OverwritePrompt = false // The exporter only creates new files.
+        };
+        while (dialog.ShowDialog(this) == true)
+        {
+            var path = dialog.FileName;
+            if (File.Exists(path))
+            {
+                System.Windows.MessageBox.Show(this, "已存在同名文件，请换一个名称。", "另存片段");
+                continue;
+            }
+            var exporter = _segmentExporter;
+            SaveSegmentButton.IsEnabled = false;
+            try
+            {
+                await Task.Run(() => exporter.ExportSelection(audio.Path, start, end, path));
+                System.Windows.MessageBox.Show(this, $"片段已保存到\n{path}", "另存片段");
+            }
+            catch (Exception exception)
+            {
+                System.Windows.MessageBox.Show(this, $"无法保存片段：{exception.Message}", "SFXhome");
+            }
+            finally
+            {
+                SaveSegmentButton.IsEnabled = true;
+            }
+            break;
+        }
+    }
+
     private void Window_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox)
+        if (SettingsPopup.IsOpen) return;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
+        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox ||
+            (e.Key == Key.Space && Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase))
         {
             return;
         }
 
         if (e.Key == Key.Space)
         {
-            TogglePlayPause();
+            if (HasPlayerAudio && !e.IsRepeat) TogglePlayPause();
             e.Handled = true;
             return;
         }
@@ -2749,6 +2996,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void SetInPoint()
     {
+        if (PlayerDisplayAudio is null) return;
         _inPointSeconds = Math.Clamp(_waveformHoverSeconds ?? PlayerPositionSeconds, 0, PlayerDurationSeconds);
         if (_outPointSeconds is not null && _outPointSeconds <= _inPointSeconds) _outPointSeconds = null;
         UpdatePointVisuals();
@@ -2757,6 +3005,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void SetOutPoint()
     {
+        if (PlayerDisplayAudio is null) return;
         _outPointSeconds = Math.Clamp(_waveformHoverSeconds ?? PlayerPositionSeconds, 0, PlayerDurationSeconds);
         if (_inPointSeconds is not null && _outPointSeconds <= _inPointSeconds)
         {
@@ -2884,12 +3133,6 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (brush is not SolidColorBrush solid) return false;
         var color = solid.Color;
         return color.B > color.R && color.B > color.G;
-    }
-
-    private static string FormatTime(double seconds)
-    {
-        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) seconds = 0;
-        return TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
     }
 
     private static System.Windows.Media.Brush BrushFrom(string color)

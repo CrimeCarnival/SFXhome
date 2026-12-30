@@ -9,15 +9,17 @@ public sealed class AudioSegmentExporter
 
     public AudioSegmentExporter(string? cacheRootFolder)
     {
-        _segmentFolder = Path.Combine(CachePathService.ResolveCacheRoot(cacheRootFolder), "segments");
+        _segmentFolder = Path.Combine(CachePathService.ResolveCacheRoot(cacheRootFolder), "segments", "SFXhome");
         Directory.CreateDirectory(_segmentFolder);
     }
 
     public string SegmentFolder => _segmentFolder;
 
-    public string ExportSelection(string audioPath, double startSeconds, double endSeconds)
+    public string ExportSelection(string audioPath, double startSeconds, double endSeconds, string? savePath = null)
     {
         if (!File.Exists(audioPath)) throw new FileNotFoundException("找不到音频文件。", audioPath);
+        if (savePath is not null && !Path.GetExtension(savePath).Equals(".wav", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("请使用 .wav 文件名。", nameof(savePath));
         if (endSeconds <= startSeconds) throw new InvalidOperationException("请先设置有效的入点和出点。");
 
         using var reader = new AudioFileReader(audioPath);
@@ -25,11 +27,12 @@ public sealed class AudioSegmentExporter
         var end = TimeSpan.FromSeconds(Math.Min(endSeconds, reader.TotalTime.TotalSeconds));
         if (end <= start) throw new InvalidOperationException("请先设置有效的入点和出点。");
 
-        var fileName = $"{Path.GetFileNameWithoutExtension(audioPath)}_{FormatSeconds(start.TotalSeconds)}-{FormatSeconds(end.TotalSeconds)}.wav";
-        var outputPath = Path.Combine(_segmentFolder, SanitizeFileName(fileName));
+        var fileName = $"{Path.GetFileNameWithoutExtension(audioPath)}_{FormatSeconds(start.TotalSeconds)}-{FormatSeconds(end.TotalSeconds)}_sfx-{Guid.NewGuid():N}.wav";
+        var outputPath = savePath ?? Path.Combine(_segmentFolder, SanitizeFileName(fileName));
         reader.CurrentTime = start;
 
-        using var writer = new WaveFileWriter(outputPath, reader.WaveFormat);
+        using var stream = new FileStream(outputPath, FileMode.CreateNew, FileAccess.Write);
+        using var writer = new WaveFileWriter(stream, reader.WaveFormat);
         var buffer = new float[reader.WaveFormat.SampleRate * reader.WaveFormat.Channels / 5];
         var remaining = end - start;
         while (remaining > TimeSpan.Zero)
@@ -54,8 +57,11 @@ public sealed class AudioSegmentExporter
             if (!Directory.Exists(_segmentFolder)) return 0;
 
             var count = 0;
-            foreach (var file in Directory.EnumerateFiles(_segmentFolder, "*.wav"))
+            foreach (var file in Directory.EnumerateFiles(_segmentFolder, "*_sfx-*.wav"))
             {
+                var name = Path.GetFileNameWithoutExtension(file);
+                var marker = name.LastIndexOf("_sfx-", StringComparison.Ordinal);
+                if (marker < 0 || !Guid.TryParseExact(name[(marker + 5)..], "N", out _)) continue;
                 File.Delete(file);
                 count++;
             }
@@ -70,7 +76,7 @@ public sealed class AudioSegmentExporter
 
     private static string FormatSeconds(double seconds)
     {
-        return TimeSpan.FromSeconds(seconds).ToString(@"mmss");
+        return TimeSpan.FromSeconds(seconds).ToString(@"hhmmssfff");
     }
 
     private static string SanitizeFileName(string fileName)
